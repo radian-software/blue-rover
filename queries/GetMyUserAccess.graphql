@@ -1,0 +1,245 @@
+query GetMyUserAccess($positionFromDate: Date!, $positionToDate: Date!) {
+  userAccess {
+    me {
+      ...MyUserAccess
+      __typename
+    }
+    __typename
+  }
+}
+
+fragment MyUserAccess on UserAccess {
+  id
+  isSystemAdministrator
+  actualUser {
+    id
+    isSystemAdministrator
+    user {
+      id
+      firstName
+      lastName
+      avatar {
+        id
+        originalFileDownloadUrl
+        thumbnailDownloadUrl
+        __typename
+      }
+      __typename
+    }
+    __typename
+  }
+  user {
+    id
+    rowVersion
+    firstName
+    lastName
+    loginEmail
+    phone
+    timeZoneId
+    createdUtc
+    avatar {
+      id
+      originalFileDownloadUrl
+      thumbnailDownloadUrl
+      __typename
+    }
+    orgUsers {
+      id
+      isAdmin
+      isEmployee
+      isReplacementEmployee
+      isFromStaffingProvider
+      orgId
+      externalId
+      organization {
+        id
+        name
+        solutions
+        config {
+          id
+          absenceOrganizationTypeId
+          timeOrganizationTypeId
+          hiringOrganizationTypeId
+          pdmOrganizationTypeId
+          recordsOrganizationTypeId
+          featureFlags
+          organizationSize
+          __typename
+        }
+        __typename
+      }
+      createdUtc
+      administrator {
+        id
+        firstName
+        lastName
+        isSuperUser
+        isApprover
+        permissions
+        permissionRestrictions {
+          permission
+          restrictions {
+            name
+            value
+            __typename
+          }
+          __typename
+        }
+        referenceObjectPermissions {
+          referenceObjectType
+          defaultPermissions
+          overrides {
+            referenceObjectId
+            permissions
+            __typename
+          }
+          __typename
+        }
+        createdUtc
+        accessControl {
+          locationIds
+          locationGroupIds
+          positionTypeIds
+          allLocationIdsInScope
+          allPositionTypeIdsInScope
+          derivedAdminLocations {
+            id
+            __typename
+          }
+          __typename
+        }
+        __typename
+      }
+      employee {
+        id
+        orgId
+        firstName
+        lastName
+        avatar {
+          id
+          originalFileDownloadUrl
+          thumbnailDownloadUrl
+          __typename
+        }
+        effectivePositions(
+          fromDate: $positionFromDate
+          toDate: $positionToDate
+        ) {
+          id
+          startDate
+          endDate
+          positionSeriesId
+          title
+          needsReplacement
+          startDate
+          endDate
+          positionSeriesId
+          positionScheduleMode
+          positionTypeId
+          positionType {
+            id
+            absenceReasonTrackingTypeId
+            name
+            __typename
+          }
+          allowedDayParts
+          effectivePositionJobs {
+            id
+            job {
+              id
+              name
+              __typename
+            }
+            isPrimary
+            __typename
+          }
+          locationIds
+          locations {
+            id
+            name
+            __typename
+          }
+          contractId
+          contract {
+            id
+            name
+            employeePayCycleId
+            __typename
+          }
+          canViewTimesheets
+          employeeCanEditTimesheets
+          employeeCanUseAppTimeClock
+          timeIsTracked
+          __typename
+        }
+        locations {
+          id
+          __typename
+        }
+        permissions
+        permissionRestrictions {
+          permission
+          restrictions {
+            name
+            value
+            __typename
+          }
+          __typename
+        }
+        createdUtc
+        __typename
+      }
+      substitute {
+        id
+        orgId
+        firstName
+        lastName
+        permissions
+        permissionRestrictions {
+          permission
+          restrictions {
+            name
+            value
+            __typename
+          }
+          __typename
+        }
+        createdUtc
+        substituteSetting {
+          id
+          timeSetting {
+            id
+            canViewTimeSheets
+            __typename
+          }
+          __typename
+        }
+        __typename
+      }
+      __typename
+    }
+    newHires {
+      id
+      onboardingStates {
+        id
+        newHireId
+        orgId
+        onboardingStateStatusId
+        onboardingProcessStartDate
+        __typename
+      }
+      organization {
+        id
+        config {
+          id
+          featureFlags
+          __typename
+        }
+        __typename
+      }
+      __typename
+    }
+    __typename
+  }
+  __typename
+}

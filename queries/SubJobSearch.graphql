@@ -1,0 +1,96 @@
+query SubJobSearch($id: ID!, $orgIds: [ID], $locationIds: [ID], $positionTypeIds: [ID], $limit: Int, $offset: Int, $showNonPreferredJobs: Boolean, $showPartialAssignmentJobs: Boolean, $showRejectedJobs: Boolean) {
+  vacancy {
+    subJobSearch(id: $id, orgIds: $orgIds, locationIds: $locationIds, positionTypeIds: $positionTypeIds, limit: $limit, offset: $offset, showNonPreferredJobs: $showNonPreferredJobs, showPartialAssignmentJobs: $showPartialAssignmentJobs, showRejectedJobs: $showRejectedJobs) {
+      offset
+      limit
+      hasMoreData
+      totalCount
+      results {
+        unavailableToWork
+        isPartiallyAvailable
+        locationPreferenceId
+        isRejected
+        vacancy {
+          id
+          orgId
+          organizationName
+          position {
+            id
+            title
+            __typename
+          }
+          absenceId
+          absence {
+            id
+            employee {
+              id
+              firstName
+              lastName
+              __typename
+            }
+            __typename
+          }
+          payInfoSummary {
+            summaryLabel
+            __typename
+          }
+          subStartTimeLocal
+          subEndTimeLocal
+          subStartDate
+          subEndDate
+          subTotalDayPortion
+          needSubDetails {
+            id
+            organizationName
+            location {
+              id
+              name
+              address1
+              city
+              stateName
+              postalCode
+              phoneNumber
+              __typename
+            }
+            payInfo {
+              label
+              __typename
+            }
+            startDate
+            endDate
+            startTimeLocal
+            endTimeLocal
+            dayPortion
+            vacancyReason {
+              id
+              name
+              __typename
+            }
+            positionSchedulePeriodId
+            positionSchedulePeriod {
+              id
+              workDaySchedulePeriod {
+                id
+                name
+                __typename
+              }
+              __typename
+            }
+            workDaySchedulePeriod {
+              id
+              name
+              __typename
+            }
+            __typename
+          }
+          notesToReplacement
+          totalDayPortion
+          __typename
+        }
+        __typename
+      }
+      __typename
+    }
+    __typename
+  }
+}
