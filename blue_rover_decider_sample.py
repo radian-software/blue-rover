@@ -2,4 +2,4 @@ from blue_rover import *
 
 
 def decide(ass: Assignment) -> Decision:
-    pass
+    return Decision.REJECT

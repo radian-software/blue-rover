@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import traceback
 from typing import Any, Callable, Tuple
 
@@ -165,7 +166,7 @@ class Error:
     def from_exception(event: str, **params) -> Error:
         return Error(
             event=event,
-            traceback=traceback.format_exc(),
+            traceback=traceback.format_exc().strip(),
             params=params,
         )
 
@@ -213,8 +214,9 @@ class BlueRover:
             self.user_id = resp["userAccess"]["me"]["id"]
 
     def log(self, text: str, *, as_test: bool):
+        print()
         if not as_test:
-            ts = datetime.now().strftime("[%Y-%m-%d %H:%M:%S]")
+            ts = datetime.now().strftime("At time [%Y-%m-%d %H:%M:%S],")
             text = f"{ts}\n{text}"
         print(text)
         if not as_test:
@@ -226,7 +228,7 @@ class BlueRover:
     ) -> Tuple[Assignment | None, Decision, str]:
         ass = None
         try:
-            ass = Assignment.from_graphql(raw_ass.data)
+            ass = Assignment.from_graphql(raw_ass.data["vacancy"])
             return ass, self.decider(ass), ""
         except Exception:
             return ass, Decision.ERROR, traceback.format_exc()
@@ -236,9 +238,9 @@ class BlueRover:
         report = f"Evaluated assignment with hexadecimal identifier {raw_ass.digest}"
         if ass:
             report += f"\n({ass})"
-        report += f"\nwith decision [{decision}]"
+        report += f"\nwith result [{decision}]"
         if trace:
-            report += f"\n{trace}"
+            report += f"\ndue to the following error:\n\n{trace}"
         self.log(report, as_test=as_test)
 
     def get_available_assignments(self) -> list[RawAssignment]:
@@ -259,7 +261,7 @@ class BlueRover:
         resp = self.gql_client.execute(q)
         asses = []
         for result in resp["vacancy"]["subJobSearch"]["results"]:
-            asses.append(RawAssignment.from_graphql(result["vacancy"]))
+            asses.append(RawAssignment.from_graphql(result))
         return asses
 
     def process_available_assignments(self):
@@ -278,7 +280,7 @@ class RawAssignment:
         ass = RawAssignment()
         ass.data = data
         ass.digest = hashlib.md5(json.dumps(data, sort_keys=True).encode()).hexdigest()
-        path = data_dir / "assignments-by-id" / ass.digest
+        path = data_dir / "assignments-by-id" / (ass.digest + ".json")
         tmp_path = path.parent / f"{ass.digest}.tmp"
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path.unlink(missing_ok=True)
@@ -292,7 +294,7 @@ class RawAssignment:
     def from_digest(digest) -> RawAssignment:
         ass = RawAssignment()
         ass.digest = digest
-        with open(data_dir / "assignments-by-id" / digest) as f:
+        with open(data_dir / "assignments-by-id" / (digest + ".json")) as f:
             ass.data = json.load(f)
         return ass
 
@@ -321,7 +323,12 @@ def main():
     if test_assignment:
         br.process_assignment(test_assignment, as_test=True)
     else:
-        br.process_available_assignments()
+        print(
+            "Will check for available jobs now and every 5 seconds until interrupted."
+        )
+        while True:
+            br.process_available_assignments()
+            time.sleep(5)
 
 
 if __name__ == "__main__":
