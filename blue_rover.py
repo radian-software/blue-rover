@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 
-from typing import Any
 import dotenv
 
 dotenv.load_dotenv()
@@ -8,24 +7,35 @@ dotenv.load_dotenv()
 import argparse
 from dataclasses import dataclass
 from datetime import date, datetime
+from enum import Enum
 import functools
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
 import traceback
+from typing import Any, Callable, Tuple
 
 import gql
 import gql.transport.requests
 
 this_dir = Path(__file__).parent.resolve()
+data_dir = this_dir / "data"
 
 
 @functools.cache
 def get_query(name: str) -> gql.GraphQLRequest:
     with open(this_dir / "queries" / f"{name}.graphql") as f:
         return gql.gql(f.read())
+
+
+class Decision(Enum):
+    ACCEPT = "ACCEPT"
+    REJECT = "REJECT"
+    NOTIFY = "NOTIFY"
+    ERROR = "ERROR"
 
 
 @dataclass
@@ -39,6 +49,9 @@ class FullName:
             first=data["firstName"],
             last=data["lastName"],
         )
+
+    def __str__(self):
+        return f"{self.first} {self.last}"
 
 
 @dataclass
@@ -54,6 +67,12 @@ class DateRange:
             end=date.strptime(data["subEndDate"], fmt),
         )
 
+    def __str__(self):
+        fmt = "%Y-%m-%d"
+        if self.start == self.end:
+            return self.start.strftime(fmt)
+        return f"{self.start.strftime(fmt)} to {self.end.strftime(fmt)}"
+
 
 @dataclass
 class TimeRange:
@@ -67,6 +86,10 @@ class TimeRange:
             start=datetime.strptime(data["subStartTimeLocal"], fmt),
             end=datetime.strptime(data["subEndTimeLocal"], fmt),
         )
+
+    def __str__(self):
+        fmt = "%H:%M"
+        return f"{self.start.strftime(fmt)} to {self.end.strftime(fmt)}"
 
 
 @dataclass
@@ -82,6 +105,9 @@ class StreetAddress:
             city=data["city"],
             postal_code=data["postalCode"],
         )
+
+    def __str__(self):
+        return f"{self.street}, {self.city} {self.postal_code}"
 
 
 @dataclass
@@ -99,6 +125,9 @@ class School:
             street_address=StreetAddress.from_graphql(data["location"]),
             phone_number=data["location"]["phoneNumber"],
         )
+
+    def __str__(self):
+        return f"{self.name} in {self.street_address.city}"
 
 
 @dataclass
@@ -122,6 +151,9 @@ class Assignment:
             time_range=TimeRange.from_graphql(data),
         )
 
+    def __str__(self):
+        return f"{self.job_name} at {self.school} on {self.date_range} from {self.time_range}"
+
 
 @dataclass
 class Error:
@@ -140,40 +172,78 @@ class Error:
 
 class BlueRover:
 
-    def __init__(self, auth_token: str, *, debug_mock_response: dict | None = None):
-        if len(re.findall(r"\.", auth_token)) != 2:
-            raise Exception(
-                "Bad REDROVER_AUTH_TOKEN (should have exactly two periods in it)"
+    def __init__(
+        self,
+        decider: Callable[[Assignment], Decision],
+        *,
+        should_setup_client: bool = False,
+        auth_token: str,
+    ):
+        self.decider = decider
+        self.has_client = should_setup_client
+        if should_setup_client:
+            if len(re.findall(r"\.", auth_token)) != 2:
+                raise Exception(
+                    "Bad REDROVER_AUTH_TOKEN (should have exactly two periods in it)"
+                )
+            try:
+                auth_token.encode("ascii")
+            except UnicodeEncodeError:
+                raise Exception(
+                    "Bad REDROVER_AUTH_TOKEN (should not have any special characters in it)"
+                ) from None
+
+            self.gql_client = gql.Client(
+                transport=gql.transport.requests.RequestsHTTPTransport(
+                    url="https://api.redroverk12.com/graphql",
+                    headers={
+                        "Authorization": f"Bearer {auth_token}",
+                        "User-Agent": "BlueRover",
+                    },
+                )
             )
+
+            q = get_query("GetMyUserAccess")
+            now = datetime.now().strftime("%Y-%m-%d")
+            q.variable_values = {
+                "positionFromDate": now,
+                "positionToDate": now,
+            }
+            resp = self.gql_client.execute(q)
+            self.user_id = resp["userAccess"]["me"]["id"]
+
+    def log(self, text: str, *, as_test: bool):
+        if not as_test:
+            ts = datetime.now().strftime("[%Y-%m-%d %H:%M:%S]")
+            text = f"{ts}\n{text}"
+        print(text)
+        if not as_test:
+            with open(data_dir / "actions.log", "a") as f:
+                f.write("\n" + text + "\n")
+
+    def decide_assignment(
+        self, raw_ass: RawAssignment
+    ) -> Tuple[Assignment | None, Decision, str]:
+        ass = None
         try:
-            auth_token.encode("ascii")
-        except UnicodeEncodeError:
-            raise Exception(
-                "Bad REDROVER_AUTH_TOKEN (should not have any special characters in it)"
-            ) from None
+            ass = Assignment.from_graphql(raw_ass.data)
+            return ass, self.decider(ass), ""
+        except Exception:
+            return ass, Decision.ERROR, traceback.format_exc()
 
-        self.gql_client = gql.Client(
-            transport=gql.transport.requests.RequestsHTTPTransport(
-                url="https://api.redroverk12.com/graphql",
-                headers={
-                    "Authorization": f"Bearer {auth_token}",
-                    "User-Agent": "BlueRover",
-                },
-            )
-        )
+    def process_assignment(self, raw_ass: RawAssignment, *, as_test: bool):
+        ass, decision, trace = self.decide_assignment(raw_ass)
+        report = f"Evaluated assignment with hexadecimal identifier {raw_ass.digest}"
+        if ass:
+            report += f"\n({ass})"
+        report += f"\nwith decision [{decision}]"
+        if trace:
+            report += f"\n{trace}"
+        self.log(report, as_test=as_test)
 
-        q = get_query("GetMyUserAccess")
-        now = datetime.now().strftime("%Y-%m-%d")
-        q.variable_values = {
-            "positionFromDate": now,
-            "positionToDate": now,
-        }
-        resp = self.gql_client.execute(q)
-        self.user_id = resp["userAccess"]["me"]["id"]
-
-        self.debug_mock_response = debug_mock_response
-
-    def get_available_assignments(self) -> list[Assignment]:
+    def get_available_assignments(self) -> list[RawAssignment]:
+        if not self.has_client:
+            raise RuntimeError("Cannot get_available_assignments without client setup")
         q = get_query("SubJobSearch")
         q.variable_values = {
             "id": self.user_id,
@@ -186,39 +256,72 @@ class BlueRover:
             "showPartialAssignmentJobs": True,
             "showRejectedJobs": False,
         }
-        if self.debug_mock_response:
-            resp = self.debug_mock_response
-        else:
-            resp = self.gql_client.execute(q)
+        resp = self.gql_client.execute(q)
         asses = []
         for result in resp["vacancy"]["subJobSearch"]["results"]:
-            try:
-                asses.append(Assignment.from_graphql(result["vacancy"]))
-            except Exception:
-                self.handle_error(
-                    Error.from_exception("Listing had unexpected data", listing=result)
-                )
+            asses.append(RawAssignment.from_graphql(result["vacancy"]))
         return asses
 
-    def handle_error(self, err: Error):
-        raise NotImplementedError
+    def process_available_assignments(self):
+        asses = self.get_available_assignments()
+        for ass in asses:
+            self.process_assignment(ass, as_test=False)
+
+
+class RawAssignment:
+
+    data: dict
+    digest: str
+
+    @staticmethod
+    def from_graphql(data) -> RawAssignment:
+        ass = RawAssignment()
+        ass.data = data
+        ass.digest = hashlib.md5(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        path = data_dir / "assignments-by-id" / ass.digest
+        tmp_path = path.parent / f"{ass.digest}.tmp"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path.unlink(missing_ok=True)
+        with open(tmp_path, "w") as f:
+            json.dump(data, f, sort_keys=True, indent=2)
+            f.write("\n")
+        tmp_path.rename(path)
+        return ass
+
+    @staticmethod
+    def from_digest(digest) -> RawAssignment:
+        ass = RawAssignment()
+        ass.digest = digest
+        with open(data_dir / "assignments-by-id" / digest) as f:
+            ass.data = json.load(f)
+        return ass
 
 
 def main():
     parser = argparse.ArgumentParser("blue-rover")
-    parser.add_argument("--debug-mock-response", help=argparse.SUPPRESS, default="")
+    parser.add_argument(
+        "-t",
+        "--test",
+        help="Hexadecimal identifier of past listing to re-test",
+        default="",
+    )
     args = parser.parse_args()
 
-    debug_mock_response = None
-    if args.debug_mock_response:
-        with open(args.debug_mock_response) as f:
-            debug_mock_response = json.load(f)
+    test_assignment = None
+    if args.test:
+        test_assignment = RawAssignment.from_digest(args.test)
+
+    import blue_rover_decider
 
     br = BlueRover(
-        auth_token=os.environ["REDROVER_AUTH_TOKEN"],
-        debug_mock_response=debug_mock_response,
+        decider=blue_rover_decider.decide,
+        should_setup_client=not test_assignment,
+        auth_token=os.environ.get("REDROVER_AUTH_TOKEN", "<missing>"),
     )
-    print(br.get_available_assignments())
+    if test_assignment:
+        br.process_assignment(test_assignment, as_test=True)
+    else:
+        br.process_available_assignments()
 
 
 if __name__ == "__main__":
